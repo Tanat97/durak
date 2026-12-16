@@ -144,7 +144,7 @@ select option { color: #000; }
 .pair.target { cursor: pointer; }
 .pair.target .atk { box-shadow: 0 0 0 3px #48c9f0, 0 0 18px #48c9f0; }
 
-.log { position: absolute; left: 10px; bottom: calc(var(--ch) + 80px); font-size: .75rem; color: rgba(255,255,255,.6); max-width: 30vw; pointer-events: none; z-index: 1; }
+.log { position: absolute; right: 12px; text-align: right; bottom: calc(var(--ch) + 100px); font-size: .75rem; color: rgba(255,255,255,.6); max-width: 30vw; pointer-events: none; z-index: 1; }
 .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log div:last-child { color: #fff; }
 
@@ -250,3 +250,11 @@ body.is-dragging #tableCards { outline: 2px dashed rgba(232,194,106,.35); outlin
 }
 .round-note.took { background: rgba(120, 30, 30, .92); border-color: #f08080; }
 @keyframes pop { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
+
+/* perevod */
+.btn.blue { background: linear-gradient(180deg, #4b8de0, #2a5fa8); border-color: #8fb8f0; }
+#transferHint { text-align: center; margin: -4px 0 0; }
+#tableCards.drop-transfer::after {
+  content: '↪ Perevod'; position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
+  background: #2a5fa8; color: #fff; padding: 4px 14px; border-radius: 999px; font-weight: 800; pointer-events: none;
+}

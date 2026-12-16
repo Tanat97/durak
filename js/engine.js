@@ -57,12 +57,14 @@
     if (st.log.length > 40) st.log.shift();
   }
 
-  /* seats: [{name, isBot, diff}], mode: 'solo' | 'team' */
-  function createGame(seats, mode) {
+  /* seats: [{name, isBot, diff}], mode: 'solo' | 'team', opts: {transfer} */
+  function createGame(seats, mode, opts = {}) {
     const deck = shuffle(makeDeck());
     const trumpCard = deck[0]; // altdakı kart — ən son çəkilir
     const st = {
       mode,
+      // Perevod: 2 nəfərlik oyunda yoxdur
+      transfer: opts.transfer !== false && seats.length > 2,
       players: seats.map((s, i) => ({
         name: s.name, isBot: !!s.isBot, diff: s.diff || 'medium',
         team: mode === 'team' ? i % 2 : i, hand: [], out: false,
@@ -110,6 +112,40 @@
     });
     return res;
   }
+  // Kartların sayı: vəziyyətdə hand, oyunçu baxışında (view) count olur
+  const handCount = (p) => (p.count !== undefined ? p.count : p.hand.length);
+
+  /* Perevod kimə gedir? Solo: növbəti aktiv oyunçu (yalnız 3+ aktiv oyunçu
+   * olanda). Komanda: hücuma başlayanın komanda yoldaşına perevod olmur, ona
+   * görə növbə müdafiəçinin komandasından olan növbəti oyunçuya keçir. */
+  function transferTarget(st) {
+    if (!st.transfer || st.over) return -1;
+    const d = st.defender;
+    const active = st.players.filter((p) => !p.out).length;
+    if (active <= 2) return -1;
+    if (st.mode === 'team') {
+      const atkTeam = st.players[st.attacker].team;
+      for (let k = 1; k < n(st); k++) {
+        const j = (d + k) % n(st);
+        if (!st.players[j].out && st.players[j].team !== atkTeam) return j;
+      }
+      return -1;
+    }
+    const t = nextActive(st, d);
+    return t === d ? -1 : t;
+  }
+  function legalTransfers(st, i) {
+    if (st.over || i !== st.defender || st.taking || !st.table.length) return [];
+    if (st.table.some((x) => x.d)) return []; // artıq vurulmuş kart varsa — perevod yoxdur
+    const r = st.table[0].a.r;
+    if (st.table.some((x) => x.a.r !== r)) return [];
+    const t = transferTarget(st);
+    if (t < 0) return [];
+    const total = st.table.length + 1;
+    if (total > 6 || handCount(st.players[t]) < total) return [];
+    return (st.players[i].hand || []).filter((c) => c.r === r);
+  }
+
   const canTake = (st, i) => !st.over && i === st.defender && !st.taking && st.table.some((x) => !x.d);
   const canPass = (st, i) => !st.over && st.table.length > 0 && attackers(st).includes(i) &&
     (st.taking || st.table.every((x) => x.d)) && !st.passed.includes(i);
@@ -143,6 +179,17 @@
       slot.d = c;
       st.passed = [];
       log(st, `${p.name}: ${cardText(slot.a)} kartını ${cardText(c)} ilə vurdu`);
+    } else if (act.t === 'transfer') {
+      const c = legalTransfers(st, i).find((x) => x.id === act.id);
+      if (!c) return 'Perevod etmək olmaz';
+      const t = transferTarget(st);
+      removeCard(st, i, c.id);
+      st.table.push({ a: c, d: null });
+      if (st.mode !== 'team') st.attacker = i; // solo: perevod edən hücumçu olur
+      st.defender = t;
+      st.defStart = st.players[t].hand.length;
+      st.passed = [];
+      log(st, `${p.name}: ${cardText(c)} ilə perevod → ${st.players[t].name}`);
     } else if (act.t === 'take') {
       if (!canTake(st, i)) return 'İndi götürmək olmaz';
       st.taking = true;
@@ -244,7 +291,7 @@
   /* Oyunçu üçün baxış: başqalarının kartları gizlidir. */
   function viewFor(st, me) {
     return {
-      me, mode: st.mode,
+      me, mode: st.mode, transfer: st.transfer,
       players: st.players.map((p, i) => ({
         name: p.name, isBot: p.isBot, diff: p.diff, team: p.team, out: p.out,
         count: p.hand.length, hand: i === me ? p.hand : [],
@@ -260,6 +307,6 @@
 
   g.DurakEngine = {
     SUITS, SUIT_SYM, SUIT_NAME, RANK_TXT, cardText, cardFromId, beats,
-    createGame, apply, legalAttacks, legalDefends, canTake, canPass, attackers, viewFor, limit,
+    createGame, apply, legalAttacks, legalDefends, legalTransfers, transferTarget, canTake, canPass, attackers, viewFor, limit,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

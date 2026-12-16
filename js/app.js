@@ -18,7 +18,7 @@
     role: null, // 'local' | 'host' | 'client'
     name: '', lobby: null, st: null, view: null,
     peer: null, conns: new Map(), conn: null, myId: null, code: null,
-    sel: null, botTimer: null, started: false,
+    sel: null, botTimer: null, started: false, mySeat: 0,
   };
 
   /* ---------- köməkçilər ---------- */
@@ -102,6 +102,7 @@
       onData: clientOnData,
       onClose: () => { if (App.role === 'client') { toast('Hostla əlaqə kəsildi'); leave(); } },
       onError: (e) => {
+        if (App.conn && App.conn.open) { toast('Bağlantı xətası: ' + e.type); return; } // artıq qoşuluruq
         toast(e.type === 'peer-unavailable' ? 'Otaq tapılmadı' : 'Bağlantı xətası: ' + e.type);
         leave();
       },
@@ -120,8 +121,14 @@
     if (App.st && App.role !== 'client') scheduleBots();
   };
 
+  // Raund-sonu göstərişi, animasiya və seçim vəziyyətini sıfırla
+  function resetBoard() {
+    clearTimeout(App.holdTimer);
+    Object.assign(App, { held: null, holdUntil: 0, prevTableView: null, shown: null, sel: null });
+  }
   function leave() {
     clearTimeout(App.botTimer);
+    resetBoard();
     if (App.peer) { try { App.peer.destroy(); } catch (_) { /* ignore */ } }
     Object.assign(App, { role: null, lobby: null, st: null, view: null, peer: null, conn: null, code: null, sel: null, started: false, lastHost: null });
     App.conns = new Map();
@@ -152,6 +159,15 @@
       b.classList.toggle('on', b.dataset.mode === L.mode);
       b.disabled = !isHost;
     });
+    if (L.transfer === undefined) L.transfer = true;
+    document.querySelectorAll('#transferRow .chip').forEach((b) => {
+      b.classList.toggle('on', (b.dataset.tr === '1') === L.transfer);
+      b.disabled = !isHost;
+    });
+    $('#transferHint').textContent = !L.transfer ? 'Perevod olmadan klassik atmalı durak.'
+      : L.seats.length === 2 ? '2 nəfərlik oyunda perevod olmur.'
+      : L.mode === 'team' ? 'Hücuma başlayanın komanda yoldaşına perevod olmur — növbə öz komandanın növbəti oyunçusuna keçir.'
+      : 'Müdafiəçi eyni dəyərli kartla hücumu növbəti oyunçuya ötürə bilər.';
     $('#modeHint').textContent = L.mode === 'team'
       ? 'Komandalar çarpaz oturur: 1-3-5 Qırmızı, 2-4-6 Mavi. Yerləri ↑ ilə dəyiş.'
       : 'Hər kəs özü üçün oynayır. 2–6 oyunçu.';
@@ -177,6 +193,9 @@
   }
   document.querySelectorAll('#modeRow .chip').forEach((b) => {
     b.onclick = () => { App.lobby.mode = b.dataset.mode; renderLobby(); };
+  });
+  document.querySelectorAll('#transferRow .chip').forEach((b) => {
+    b.onclick = () => { App.lobby.transfer = b.dataset.tr === '1'; renderLobby(); };
   });
   $('#btnAddBot').onclick = () => {
     if (App.lobby.seats.length >= 6) return;
@@ -282,6 +301,7 @@
     } else if (msg.type === 'state') {
       App.started = true;
       const prev = App.view;
+      if (prev && (msg.view.round < prev.round || (prev.over && !msg.view.over))) resetBoard(); // yeni oyun
       App.view = msg.view;
       if (!prev || prev.round !== App.view.round || prev.over !== App.view.over) App.sel = null;
       show('game');
@@ -295,13 +315,15 @@
   function startGame() {
     if (lobbyError()) return;
     App.started = true;
-    App.sel = null;
-    App.st = E.createGame(App.lobby.seats.map((s) => ({ name: s.name, isBot: s.kind === 'bot', diff: s.diff })), App.lobby.mode);
+    resetBoard();
+    App.mySeat = Math.max(0, App.lobby.seats.findIndex((s) => s.kind === 'host'));
+    App.st = E.createGame(App.lobby.seats.map((s) => ({ name: s.name, isBot: s.kind === 'bot', diff: s.diff })),
+      App.lobby.mode, { transfer: App.lobby.transfer !== false });
     show('game');
     afterChange();
   }
   function afterChange() {
-    App.view = E.viewFor(App.st, 0);
+    App.view = E.viewFor(App.st, App.mySeat);
     render();
     if (App.role === 'host') broadcastState();
     scheduleBots();
@@ -334,7 +356,7 @@
   function doAction(act) {
     App.sel = null;
     if (App.role === 'client') { if (App.conn) App.conn.send({ type: 'act', act }); return; }
-    const err = E.apply(App.st, 0, act);
+    const err = E.apply(App.st, App.mySeat, act);
     if (err) { toast(err); render(); } else afterChange();
   }
 
@@ -348,7 +370,13 @@
     if (v.table.length === 0) return v.attacker === me ? '⚔ Sənin hücumun — kartı masaya sürüşdür' : `${nm(v.attacker)} hücum edir…`;
     if (me === v.defender) {
       if (v.taking) return 'Götürürsən… rəqiblər əlavə kart ata bilər';
-      if (und) return App.sel ? 'Masada vuracağın kartı seç' : '🛡 Kartını vuracağın kartın üstünə sürüşdür və ya Götür';
+      if (und) {
+        const canTr = E.legalTransfers(v, me).length > 0;
+        if (App.sel) return canTr && E.legalTransfers(v, me).some((c) => c.id === App.sel)
+          ? 'Vurmaq üçün masadakı kartı seç və ya "Perevod" bas' : 'Masada vuracağın kartı seç';
+        return canTr ? '🛡 Vur, Götür və ya eyni dəyərli kartla Perevod et ↪'
+          : '🛡 Kartını vuracağın kartın üstünə sürüşdür və ya Götür';
+      }
       return 'Hamısını vurdun! Rəqiblər qərar verir…';
     }
     const canAtk = E.legalAttacks(v, me).length > 0, canP = E.canPass(v, me);
@@ -362,7 +390,11 @@
     const v = App.view;
     if (!v) return;
     const me = v.me, N = v.players.length;
-    $('#modeBadge').textContent = (v.mode === 'team' ? '👥 Komanda' : '👤 Tək') + ` · Raund ${v.round}`;
+    $('#modeBadge').textContent = (v.mode === 'team' ? '👥 Komanda' : '👤 Tək') + (v.transfer ? ' · Perevod' : '') + ` · Raund ${v.round}`;
+    const trCards = E.legalTransfers(v, me);
+    const trIds = new Set(trCards.map((c) => c.id));
+    // köhnəlmiş seçimi sil (kart artıq oynana bilmirsə)
+    if (App.sel && !E.legalDefends(v, me).some((o) => o.card.id === App.sel) && !trIds.has(App.sel)) App.sel = null;
 
     // Rəqiblər — oturma sırası ilə qövs üzərində
     const others = [];
@@ -424,18 +456,19 @@
     $('#btnTake').classList.toggle('hidden', !canTake);
     $('#btnPass').classList.toggle('hidden', !canPass);
     $('#btnPass').textContent = v.taking ? 'Bəsdir' : 'Bitdi';
+    $('#btnTransfer').classList.toggle('hidden', !trCards.length);
 
     // Əl
     const atk = new Set(E.legalAttacks(v, me).map((c) => c.id));
     const def = new Set(defOpts.map((o) => o.card.id));
-    const myTurn = atk.size > 0 || def.size > 0;
+    const myTurn = atk.size > 0 || def.size > 0 || trIds.size > 0;
     const hand = v.hand;
     const handW = $('#hand').clientWidth || window.innerWidth;
     const cw = ($('#hand .card') || {}).offsetWidth || 70;
     const need = hand.length > 1 ? 1 - (handW - 20 - cw) / ((hand.length - 1) * cw) : 0;
     $('#hand').style.setProperty('--ov', Math.min(0.75, Math.max(0.12, need)).toFixed(3));
     $('#hand').innerHTML = hand.map((c) => {
-      const playable = atk.has(c.id) || def.has(c.id);
+      const playable = atk.has(c.id) || def.has(c.id) || trIds.has(c.id);
       const cls = [playable ? 'play' : (myTurn ? 'dim' : ''), App.sel === c.id ? 'sel' : '', c.s === v.trump ? 'is-trump' : ''].join(' ');
       return cardHTML(c, cls);
     }).join('');
@@ -510,6 +543,8 @@
         const o = opts.find((q) => q.slot === +pairEl.dataset.slot);
         if (o) return { t: 'defend', id, slot: o.slot };
       }
+      // kartın üstünə yox, masaya buraxılıb — perevod
+      if (zone && E.legalTransfers(v, me).some((c) => c.id === id)) return { t: 'transfer', id };
       if (zone && opts.length) {
         // ən yaxın vurula bilən karta qoy
         let best = opts[0], bd = Infinity;
@@ -528,6 +563,7 @@
   }
   function clearDropHints() {
     document.querySelectorAll('.drop-hot').forEach((n) => n.classList.remove('drop-hot'));
+    $('#tableCards').classList.remove('drop-transfer');
   }
 
   $('#hand').addEventListener('pointerdown', (e) => {
@@ -558,6 +594,7 @@
     drag.ghost.style.top = e.clientY - drag.oy + 'px';
     clearDropHints();
     const act = dropAction(e.clientX, e.clientY, drag.id);
+    $('#tableCards').classList.toggle('drop-transfer', !!act && act.t === 'transfer');
     if (act) {
       const p = act.t === 'defend' ? document.querySelector(`.pair[data-slot="${act.slot}"]`) : $('#tableCards');
       if (p) p.classList.add('drop-hot');
@@ -593,6 +630,9 @@
     const id = el.dataset.id, me = v.me;
     if (me === v.defender && !v.taking) {
       const opts = E.legalDefends(v, me).filter((o) => o.card.id === id);
+      const canTr = E.legalTransfers(v, me).some((c) => c.id === id);
+      if (canTr && !opts.length) return doAction({ t: 'transfer', id });
+      if (canTr) { App.sel = App.sel === id ? null : id; render(); return; } // vur və ya perevod — seçim
       if (opts.length === 1) return doAction({ t: 'defend', id, slot: opts[0].slot });
       if (opts.length > 1) { App.sel = App.sel === id ? null : id; render(); return; }
     }
@@ -606,6 +646,15 @@
     if (E.legalDefends(v, v.me).some((o) => o.card.id === App.sel && o.slot === slot)) doAction({ t: 'defend', id: App.sel, slot });
   };
   $('#btnTake').onclick = () => doAction({ t: 'take' });
+  $('#btnTransfer').onclick = () => {
+    const v = App.view;
+    const tr = E.legalTransfers(v, v.me);
+    const c = tr.find((x) => x.id === App.sel) || (tr.length === 1 ? tr[0] : null);
+    if (c) doAction({ t: 'transfer', id: c.id });
+    else toast('Hansı kartla perevod edəcəyini seç (kartın üstünə toxun)');
+  };
+  // ekran ölçüsü dəyişəndə əldəki kartları yenidən yerləşdir
+  window.addEventListener('resize', () => { if (App.view) render(); });
   $('#btnPass').onclick = () => doAction({ t: 'pass' });
   $('#btnMenu').onclick = () => {
     if (confirm('Oyundan çıxmaq istəyirsən?')) leave();

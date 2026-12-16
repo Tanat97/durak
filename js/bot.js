@@ -37,7 +37,26 @@
     return E.canPass(st, i) ? { t: 'pass' } : null;
   }
 
+  /* Müdafiəçi: perevod, vurmaq və ya götürmək */
   function defend(st, i, und, diff) {
+    const base = defendPlain(st, i, und, diff);
+    const tr = E.legalTransfers(st, i);
+    if (!tr.length) return base;
+    const T = st.trump;
+    if (diff === 'easy') return Math.random() < 0.5 ? { t: 'transfer', id: pick(tr).id } : base;
+    const byRank = tr.slice().sort((a, b) => val(a, T) - val(b, T));
+    const nonTrump = byRank.filter((c) => c.s !== T);
+    const wouldTake = base.t === 'take';
+    if (st.mode === 'team') {
+      // komandada perevod öz yoldaşına gedir — yalnız müdafiə mümkün olmayanda
+      return wouldTake ? { t: 'transfer', id: byRank[0].id } : base;
+    }
+    if (nonTrump.length) return { t: 'transfer', id: nonTrump[0].id };
+    if (wouldTake || st.deck.length === 0) return { t: 'transfer', id: byRank[0].id };
+    return base;
+  }
+
+  function defendPlain(st, i, und, diff) {
     const T = st.trump;
     const hand = st.players[i].hand;
     const deck = st.deck.length;
@@ -160,6 +179,7 @@
     if (i === st.defender) {
       if (st.taking || !st.table.some((x) => !x.d)) return res;
       E.legalDefends(st, i).forEach((o) => res.push({ t: 'defend', id: o.card.id, slot: o.slot }));
+      E.legalTransfers(st, i).forEach((c) => res.push({ t: 'transfer', id: c.id }));
       res.push({ t: 'take' });
       return res;
     }

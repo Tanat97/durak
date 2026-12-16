@@ -42,6 +42,12 @@
         <button class="chip" data-mode="team">👥 Komanda</button>
       </div>
       <p id="modeHint" class="muted small"></p>
+      <div class="mode-row" id="transferRow">
+        <span>Perevod:</span>
+        <button class="chip" data-tr="1">↪ Açıq</button>
+        <button class="chip" data-tr="0">✖ Bağlı</button>
+      </div>
+      <p id="transferHint" class="muted small hint"></p>
       <ul id="seatList" class="seats"></ul>
       <div class="bot-row" id="botRow">
         <select id="botDiff">
@@ -87,6 +93,7 @@
       <div id="meInfo" class="me-info"></div>
       <div id="status" class="status"></div>
       <div class="actions">
+        <button class="btn blue" id="btnTransfer">↪ Perevod</button>
         <button class="btn red" id="btnTake">Götür</button>
         <button class="btn gold" id="btnPass">Bitdi</button>
       </div>
@@ -116,6 +123,8 @@
         <li><b>İdarəetmə:</b> kartı barmaq və ya siçanla masaya <b>sürüşdürüb qoy</b> (müdafiədə — vuracağın kartın üstünə). Toxunmaq da kifayətdir.</li>
         <li>Hücumçular masadakı kartlarla <b>eyni dəyərli</b> kart <b>atmaq</b> (əlavə etmək) olar. Bir raundda ən çox 6 kart və müdafiəçinin əlindəki qədər.</li>
         <li>Müdafiəçi vura bilməsə, <b>Götür</b> düyməsini basır — masadakı bütün kartları götürür və növbəti hücumu buraxır.</li>
+        <li><b>Perevod:</b> hələ heç bir kart vurulmayıbsa, müdafiəçi masadakı kartla <b>eyni dəyərli</b> kart qoyaraq hücumu növbəti oyunçuya ötürə bilər (məs. 7♠ gəlib — 7♥ qoyursan). Yeni müdafiəçinin əlində masadakı qədər kart olmalıdır. Kartı masanın boş yerinə sürüşdür və ya "↪ Perevod" bas.
+          <br><i>İstisnalar:</i> 2 nəfərlik oyunda perevod yoxdur. Komanda oyununda hücuma başlayanın komanda yoldaşına perevod olmur — hücum müdafiəçinin öz komandasından olan növbəti oyunçuya keçir. Lobbidə perevodu bağlamaq olar.</li>
         <li>Hamısı vurulub, hücumçular <b>Bitdi</b> desə — kartlar bitəyə gedir, müdafiəçi hücuma keçir.</li>
         <li>Hər raunddan sonra 6 karta qədər dəstədən kart çəkilir.</li>
         <li>Dəstə bitəndən sonra kartları qurtaran oyundan çıxır. Sonda kartları qalan <b>DURAK</b>dır!</li>
