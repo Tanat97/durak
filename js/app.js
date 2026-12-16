@@ -12,6 +12,7 @@
     normal: { bot: 1500, hold: 1700, label: '🚶 Normal' },
     fast: { bot: 800, hold: 900, label: '🐇 Sürətli' },
   };
+  const FX_F = { slow: 1.4, normal: 1, fast: 0.6 }; // animasiya sürəti əmsalı
   let speed = SPEEDS[localStorage.getItem('durak-speed')] ? localStorage.getItem('durak-speed') : 'normal';
 
   const App = {
@@ -124,7 +125,10 @@
   // Raund-sonu göstərişi, animasiya və seçim vəziyyətini sıfırla
   function resetBoard() {
     clearTimeout(App.holdTimer);
-    Object.assign(App, { held: null, holdUntil: 0, prevTableView: null, shown: null, sel: null });
+    Object.assign(App, { held: null, holdUntil: 0, shown: null, sel: null, fxInit: false, fxRound: null, fxLast: null });
+    App.incoming = new Map();
+    const fx = $('#fx');
+    if (fx) fx.innerHTML = '';
   }
   function leave() {
     clearTimeout(App.botTimer);
@@ -390,6 +394,12 @@
     const v = App.view;
     if (!v) return;
     const me = v.me, N = v.players.length;
+    // Yenidən çəkməzdən əvvəl köhnə mövqeləri yadda saxla (kartların uçuşu üçün)
+    const deckEl = document.querySelector('#deckStack .card') || document.querySelector('#trumpCard .card');
+    const deckRect = deckEl ? deckEl.getBoundingClientRect() : null;
+    const handRects = new Map();
+    document.querySelectorAll('#hand .card').forEach((c) => handRects.set(c.dataset.id, c.getBoundingClientRect()));
+    if (!App.incoming) App.incoming = new Map();
     $('#modeBadge').textContent = (v.mode === 'team' ? '👥 Komanda' : '👤 Tək') + (v.transfer ? ' · Perevod' : '') + ` · Raund ${v.round}`;
     const trCards = E.legalTransfers(v, me);
     const trIds = new Set(trCards.map((c) => c.id));
@@ -403,7 +413,7 @@
       const t = (k + 1) / (others.length + 1);
       const x = 50 - 44 * Math.cos(Math.PI * t);
       const y = 62 - 52 * Math.sin(Math.PI * t);
-      return `<div class="opp" style="left:${x}%;top:${y}%">${playerBox(v, i)}</div>`;
+      return `<div class="opp" data-p="${i}" style="left:${x}%;top:${y}%">${playerBox(v, i)}</div>`;
     }).join('');
 
     // Dəstə və koz
@@ -421,28 +431,65 @@
     App.shown = new Set();
     const fresh = (c) => { App.shown.add(c.id); return prevShown.has(c.id) ? '' : ' fresh'; };
 
-    // Raund bitdi: son masanı bir müddət göstər ki, nə baş verdiyi görünsün
-    const pv = App.prevTableView;
-    if (pv && pv.table.length && (v.round !== pv.round || v.over) && !v.table.length) {
-      const bita = v.discardCount > pv.discardCount;
+    // ---- Kart hərəkətləri: raund sonu (götürmə / bitə + dəstədən çəkmə) və ilk paylama ----
+    const F = FX_F[speed];
+    const lr = v.lastRound;
+    let fxPlan = null;
+    const now = Date.now();
+    if (!App.fxInit) {
+      App.fxInit = true;
+      App.fxRound = lr ? lr.n : null;
+      App.fxLast = v.last ? v.last.v : null;
+      if (v.round === 1 && !lr && !v.table.length && v.discardCount === 0) {
+        // ilk paylama: hər oyunçuya növbə ilə 6 kart
+        const seq = [];
+        const handIds = v.hand.map((c) => c.id);
+        for (let k = 0; k < 6; k++) for (let j = 1; j <= N; j++) {
+          const p = (me + j) % N;
+          seq.push({ p, id: p === me ? handIds[k] : null });
+        }
+        const step = 55 * F, dur = 420 * F;
+        seq.forEach((d, k) => { d.at = k * step; if (d.id) App.incoming.set(d.id, now + d.at + dur); });
+        fxPlan = { kind: 'deal', seq, step, dur };
+        App.held = { note: '' };
+        App.holdUntil = now + seq.length * step + dur + 200;
+      }
+    } else if (lr && lr.n !== App.fxRound) {
+      App.fxRound = lr.n;
+      // masanı son vəziyyəti ilə çək və kartların yerini ölç
+      $('#tableCards').innerHTML = lr.table.map((x) => `<div class="pair">${cardHTML(x.a, 'atk')}${x.d ? cardHTML(x.d, 'def') : ''}</div>`).join('');
+      const srcs = [...document.querySelectorAll('#tableCards .card')].map((el) => ({ html: el.outerHTML, r: el.getBoundingClientRect(), id: el.dataset.id }));
+      const pause = 450 * F, durFly = 650 * F, step = 120 * F, dur = 480 * F;
+      // götürən mənəmsə — kartlar əlimdə uçuş bitəndə görünsün
+      if (lr.took && lr.defender === me) srcs.forEach((x, k) => App.incoming.set(x.id, now + pause + k * 45 + durFly));
+      const tDraw = pause + durFly * 0.7;
+      const seq = [];
+      let k = 0;
+      for (const d of lr.draws) for (let m = 0; m < d.n; m++) {
+        const id = d.p === me ? lr.myDrawn[m] : null;
+        const trump = d.p === lr.trumpTo && m === d.n - 1;
+        const at = tDraw + k * step;
+        seq.push({ p: d.p, id, trump, at });
+        if (id) App.incoming.set(id, now + at + dur);
+        k++;
+      }
+      fxPlan = { kind: 'round', srcs, lr, pause, durFly, seq, dur, deckRect };
       App.held = {
-        table: pv.table,
-        note: bita ? '✔ Bitə!' : `✋ ${pv.defender === me ? 'Sən götürdün' : esc(v.players[pv.defender].name) + ' götürdü'}`,
-        bita,
+        bita: !lr.took,
+        note: lr.took ? `✋ ${lr.defender === me ? 'Sən götürdün' : esc(v.players[lr.defender].name) + ' götürdü'}` : '✔ Bitə!',
       };
-      App.holdUntil = Date.now() + SPEEDS[speed].hold;
-      clearTimeout(App.holdTimer);
-      App.holdTimer = setTimeout(render, SPEEDS[speed].hold + 20);
+      App.holdUntil = now + Math.max(SPEEDS[speed].hold, tDraw + seq.length * step + dur + 250);
     }
-    if (v.table.length) App.holdUntil = 0; // yeni hücum başladı — gözləməni dayandır
-    App.prevTableView = { table: v.table, round: v.round, discardCount: v.discardCount, defender: v.defender };
-    const holding = App.held && Date.now() < App.holdUntil && !v.table.length;
+    if (App.held && App.holdUntil > now) {
+      clearTimeout(App.holdTimer);
+      App.holdTimer = setTimeout(render, App.holdUntil - now + 20);
+    }
+    if (v.table.length) App.holdUntil = Math.min(App.holdUntil || 0, now); // yeni hücum — gözləmə bitdi
+    const holding = !!App.held && now < App.holdUntil && !v.table.length;
     if (!holding) App.held = null;
 
     $('#tableCards').innerHTML = holding
-      ? App.held.table.map((x) => `<div class="pair leaving${App.held.bita ? ' to-bita' : ' to-take'}">
-          ${cardHTML(x.a, 'atk')}${x.d ? cardHTML(x.d, 'def') : ''}</div>`).join('') +
-        `<div class="round-note${App.held.bita ? '' : ' took'}">${App.held.note}</div>`
+      ? (App.held.note ? `<div class="round-note${App.held.bita ? '' : ' took'}">${App.held.note}</div>` : '')
       : v.table.length
       ? v.table.map((x, k) => `<div class="pair${selSlots.includes(k) ? ' target' : ''}" data-slot="${k}">
           ${cardHTML(x.a, 'atk' + fresh(x.a))}${x.d ? cardHTML(x.d, 'def' + fresh(x.d)) : ''}</div>`).join('')
@@ -469,16 +516,114 @@
     $('#hand').style.setProperty('--ov', Math.min(0.75, Math.max(0.12, need)).toFixed(3));
     $('#hand').innerHTML = hand.map((c) => {
       const playable = atk.has(c.id) || def.has(c.id) || trIds.has(c.id);
-      const cls = [playable ? 'play' : (myTurn ? 'dim' : ''), App.sel === c.id ? 'sel' : '', c.s === v.trump ? 'is-trump' : ''].join(' ');
+      const inc = (App.incoming.get(c.id) || 0) > Date.now() ? 'incoming' : '';
+      const cls = [playable ? 'play' : (myTurn ? 'dim' : ''), App.sel === c.id ? 'sel' : '', c.s === v.trump ? 'is-trump' : '', inc].join(' ');
       return cardHTML(c, cls);
     }).join('');
 
     // Jurnal
     $('#logBox').innerHTML = v.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('');
 
+    // Animasiyaları başlat (bütün elementlər artıq yerindədir)
+    if (fxPlan) runFx(fxPlan, v);
+    // Masaya yeni qoyulan kart oynayanın yerindən uçub gəlsin
+    if (v.last && v.last.v !== App.fxLast) {
+      App.fxLast = v.last.v;
+      const el = document.querySelector(`#tableCards .card[data-id="${v.last.id}"]`);
+      let from = null;
+      if (v.last.p !== me) from = playerRect(v.last.p, me);
+      else if (Date.now() - App.dragEnd > 400) from = handRects.get(v.last.id) || null;
+      if (el && from) flyIn(el, from, F);
+    }
+
     // Nəticə
     if (v.over && !holding) showResult(v);
     else $('#overlay').classList.add('hidden');
+  }
+
+  /* ---------- uçan kartlar ---------- */
+  function playerRect(p, me) {
+    const el = p === me ? $('#hand') : document.querySelector(`.opp[data-p="${p}"] .pbox`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (p !== me) return r;
+    // öz əlim: əlin ortasına
+    const w = Math.min(r.width, 120);
+    return { left: r.left + r.width / 2 - w / 2, top: r.top, width: w, height: r.height };
+  }
+  function fly(html, from, to, o) {
+    if (!from || !to) { if (o.done) o.done(); return; }
+    const box = document.createElement('div');
+    box.innerHTML = html.trim();
+    const el = box.firstElementChild;
+    ['fresh', 'play', 'dim', 'sel', 'dragging', 'incoming', 'atk', 'def'].forEach((c) => el.classList.remove(c));
+    el.classList.add('flyer');
+    const w = o.w || from.width, h = o.h || from.height;
+    Object.assign(el.style, { left: from.left + from.width / 2 - w / 2 + 'px', top: from.top + from.height / 2 - h / 2 + 'px', width: w + 'px', height: h + 'px' });
+    $('#fx').appendChild(el);
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    const anim = el.animate([
+      { transform: `translate(0px,0px) rotate(${o.rot0 || 0}deg) scale(1)`, opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) rotate(${o.rot || 0}deg) scale(${o.scale || 1})`, opacity: o.fade ? 0.15 : 1 },
+    ], { duration: o.dur, delay: o.delay || 0, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' });
+    anim.onfinish = () => { el.remove(); if (o.done) o.done(); };
+  }
+  // Masadakı kartı başqa yerdən gəlirmiş kimi göstər
+  function flyIn(el, from, F) {
+    const r = el.getBoundingClientRect();
+    const end = getComputedStyle(el).transform;
+    const dx = from.left + from.width / 2 - (r.left + r.width / 2);
+    const dy = from.top + from.height / 2 - (r.top + r.height / 2);
+    el.classList.remove('fresh');
+    el.style.zIndex = 5;
+    el.animate([
+      { transform: `translate(${dx}px,${dy}px) scale(.55)`, opacity: 0.4 },
+      { transform: end === 'none' ? 'none' : end, opacity: 1 },
+    ], { duration: 420 * F, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => { el.style.zIndex = ''; };
+  }
+  function cardSize() {
+    const c = document.querySelector('#hand .card') || document.querySelector('.deck-area .card');
+    const r = c ? c.getBoundingClientRect() : { width: 70, height: 100 };
+    return { w: r.width, h: r.height };
+  }
+  function revealIncoming(id) {
+    App.incoming.delete(id);
+    const el = document.querySelector(`#hand .card[data-id="${id}"]`);
+    if (el) el.classList.remove('incoming');
+  }
+  function runFx(plan, v) {
+    const me = v.me;
+    const { w, h } = cardSize();
+    const deck = plan.deckRect || (document.querySelector('.deck-area') || {}).getBoundingClientRect?.();
+    if (plan.kind === 'round') {
+      const lr = plan.lr;
+      const disc = document.querySelector('.discard-area');
+      const target = lr.took ? playerRect(lr.defender, me) : disc && disc.getBoundingClientRect();
+      const handTarget = (id) => {
+        const el = lr.took && lr.defender === me ? document.querySelector(`#hand .card[data-id="${id}"]`) : null;
+        return el ? el.getBoundingClientRect() : target;
+      };
+      plan.srcs.forEach((s, k) => fly(s.html, s.r, handTarget(s.id), {
+        delay: plan.pause + k * 45, dur: plan.durFly,
+        rot: lr.took ? 0 : 200 + k * 7, scale: lr.took ? (lr.defender !== me ? 0.45 : 1) : 0.9,
+        fade: lr.took && lr.defender !== me,
+        done: lr.took && lr.defender === me ? () => revealIncoming(s.id) : null,
+      }));
+    }
+    for (const d of plan.seq) {
+      let to;
+      if (d.p === me && d.id) {
+        const el = document.querySelector(`#hand .card[data-id="${d.id}"]`);
+        to = el ? el.getBoundingClientRect() : playerRect(me, me);
+      } else to = playerRect(d.p, me);
+      const html = d.trump ? cardHTML(v.trumpCard) : cardHTML(null);
+      fly(html, deck, to, {
+        delay: d.at, dur: plan.dur, w, h,
+        scale: d.p === me ? 1 : 0.45, fade: d.p !== me, rot0: d.trump ? 90 : 0,
+        done: d.id ? () => revealIncoming(d.id) : null,
+      });
+    }
   }
 
   function playerBox(v, i, isMe) {

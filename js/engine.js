@@ -199,6 +199,8 @@
       st.passed.push(i);
     } else return 'Naməlum hərəkət';
     st.version++;
+    // Son hərəkət — animasiya üçün (kim, hansı kart)
+    st.last = act.t === 'attack' || act.t === 'defend' || act.t === 'transfer' ? { p: i, id: act.id, v: st.version } : null;
     resolve(st);
     return null;
   }
@@ -228,6 +230,9 @@
       st.seen.push(...cards.map((c) => c.id));
       log(st, `Bitə! ${st.players[d].name} müdafiə olundu`);
     }
+    // Raund sonu məlumatı — interfeys kartların hərəkətini göstərir
+    const lr = { n: st.round, took, defender: d, table: st.table, draws: [], drawIds: st.players.map(() => []), trumpTo: -1 };
+    st.lastRound = lr;
     st.table = [];
     st.taking = false;
     st.passed = [];
@@ -242,7 +247,15 @@
     for (const j of order) {
       const p = st.players[j];
       if (p.out) continue;
-      while (p.hand.length < 6 && st.deck.length) p.hand.push(st.deck.pop());
+      let k = 0;
+      while (p.hand.length < 6 && st.deck.length) {
+        const c = st.deck.pop();
+        if (c.id === st.trumpCard.id) lr.trumpTo = j;
+        p.hand.push(c);
+        lr.drawIds[j].push(c.id);
+        k++;
+      }
+      if (k) lr.draws.push({ p: j, n: k });
       sortHand(p.hand, st.trump);
     }
 
@@ -302,6 +315,13 @@
       defStart: st.defStart, taking: st.taking, passed: st.passed,
       discardCount: st.discardCount, finish: st.finish, over: st.over, result: st.result,
       log: st.log.slice(-8), round: st.round, version: st.version,
+      last: st.last || null,
+      // Raund sonu: kimin neçə kart çəkdiyi açıqdır, hansı kartlar — yalnız özününkü
+      lastRound: st.lastRound ? {
+        n: st.lastRound.n, took: st.lastRound.took, defender: st.lastRound.defender,
+        table: st.lastRound.table, draws: st.lastRound.draws, trumpTo: st.lastRound.trumpTo,
+        myDrawn: me >= 0 ? st.lastRound.drawIds[me] : [],
+      } : null,
     };
   }
 

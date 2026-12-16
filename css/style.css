@@ -258,3 +258,8 @@ body.is-dragging #tableCards { outline: 2px dashed rgba(232,194,106,.35); outlin
   content: '↪ Perevod'; position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
   background: #2a5fa8; color: #fff; padding: 4px 14px; border-radius: 999px; font-weight: 800; pointer-events: none;
 }
+
+/* uçan kartlar */
+#fx { position: fixed; inset: 0; pointer-events: none; z-index: 45; overflow: hidden; }
+.card.flyer { position: fixed; margin: 0 !important; box-shadow: 0 10px 24px rgba(0,0,0,.45); }
+#hand .card.incoming { opacity: 0; }
