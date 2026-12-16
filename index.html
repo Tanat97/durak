@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Durak — Onlayn və Botlara Qarşı</title>
+  <meta name="description" content="Durak kart oyunu: botlara qarşı (3 çətinlik), onlayn otaqlar, tək və komanda rejimi.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- MENYU -->
+  <section id="menu" class="screen active">
+    <div class="menu-box">
+      <div class="logo"><span class="suit r">♥</span><span class="suit">♠</span> DURAK <span class="suit r">♦</span><span class="suit">♣</span></div>
+      <p class="tag">Klassik atmalı durak — 36 kart</p>
+      <label class="field">Adın
+        <input id="nameInput" maxlength="14" placeholder="Oyunçu">
+      </label>
+      <button class="btn big gold" id="btnBots">🤖 Botlara qarşı oyna</button>
+      <button class="btn big" id="btnCreate">🌐 Onlayn otaq yarat</button>
+      <div class="join-row">
+        <input id="codeInput" maxlength="5" placeholder="OTAQ KODU">
+        <button class="btn" id="btnJoin">Qoşul</button>
+      </div>
+      <button class="link" id="btnRules">📖 Qaydalar</button>
+    </div>
+  </section>
+
+  <!-- LOBBİ -->
+  <section id="lobby" class="screen">
+    <div class="menu-box wide">
+      <h2 id="lobbyTitle">Oyun hazırlığı</h2>
+      <div id="roomInfo" class="room-info hidden">
+        <div>Otaq kodu: <b id="roomCode">-----</b></div>
+        <button class="btn small" id="btnCopy">🔗 Linki kopyala</button>
+        <div id="netStatus" class="muted">Bağlanır…</div>
+      </div>
+      <div class="mode-row" id="modeRow">
+        <span>Rejim:</span>
+        <button class="chip" data-mode="solo">👤 Tək</button>
+        <button class="chip" data-mode="team">👥 Komanda</button>
+      </div>
+      <p id="modeHint" class="muted small"></p>
+      <ul id="seatList" class="seats"></ul>
+      <div class="bot-row" id="botRow">
+        <select id="botDiff">
+          <option value="easy">Asan</option>
+          <option value="medium" selected>Orta</option>
+          <option value="hard">Çətin</option>
+        </select>
+        <button class="btn" id="btnAddBot">+ Bot əlavə et</button>
+      </div>
+      <p id="lobbyMsg" class="warn"></p>
+      <div class="lobby-actions">
+        <button class="btn" id="btnLeaveLobby">← Geri</button>
+        <button class="btn gold" id="btnStart">Oyuna başla ▶</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- OYUN -->
+  <section id="game" class="screen">
+    <div class="topbar">
+      <button class="btn small ghost" id="btnMenu">☰ Menyu</button>
+      <div id="modeBadge" class="badge"></div>
+      <button class="btn small ghost" id="btnRules2">📖</button>
+    </div>
+    <div id="opponents"></div>
+    <div class="center">
+      <div class="deck-area">
+        <div id="trumpCard"></div>
+        <div id="deckStack"></div>
+        <div id="deckCount" class="deck-count"></div>
+      </div>
+      <div id="tableCards"></div>
+      <div class="discard-area">
+        <div id="discardStack"></div>
+        <div id="discardCount" class="deck-count"></div>
+      </div>
+    </div>
+    <div id="logBox" class="log"></div>
+    <div class="me-bar">
+      <div id="meInfo" class="me-info"></div>
+      <div id="status" class="status"></div>
+      <div class="actions">
+        <button class="btn red" id="btnTake">Götür</button>
+        <button class="btn gold" id="btnPass">Bitdi</button>
+      </div>
+    </div>
+    <div id="hand"></div>
+    <div id="overlay" class="overlay hidden">
+      <div class="menu-box">
+        <h2 id="resultTitle"></h2>
+        <p id="resultText"></p>
+        <ol id="finishList"></ol>
+        <div class="lobby-actions">
+          <button class="btn" id="btnToMenu">Menyu</button>
+          <button class="btn gold" id="btnAgain">Yenidən oyna</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QAYDALAR -->
+  <div id="rules" class="overlay hidden">
+    <div class="menu-box wide rules">
+      <h2>Durak qaydaları</h2>
+      <ul>
+        <li>36 kart (6-dan Tuza qədər). Hər oyunçuya 6 kart paylanır, dəstənin altındakı kart <b>koz</b>dur.</li>
+        <li>Ən kiçik kozu olan oyunçu ilk hücum edir. Hücum soldakı (növbəti) oyunçuya olur.</li>
+        <li>Müdafiəçi kartı eyni rəngin böyük kartı ilə və ya kozla vurur (koz yalnız böyük kozla vurulur).</li>
+        <li><b>İdarəetmə:</b> kartı barmaq və ya siçanla masaya <b>sürüşdürüb qoy</b> (müdafiədə — vuracağın kartın üstünə). Toxunmaq da kifayətdir.</li>
+        <li>Hücumçular masadakı kartlarla <b>eyni dəyərli</b> kart <b>atmaq</b> (əlavə etmək) olar. Bir raundda ən çox 6 kart və müdafiəçinin əlindəki qədər.</li>
+        <li>Müdafiəçi vura bilməsə, <b>Götür</b> düyməsini basır — masadakı bütün kartları götürür və növbəti hücumu buraxır.</li>
+        <li>Hamısı vurulub, hücumçular <b>Bitdi</b> desə — kartlar bitəyə gedir, müdafiəçi hücuma keçir.</li>
+        <li>Hər raunddan sonra 6 karta qədər dəstədən kart çəkilir.</li>
+        <li>Dəstə bitəndən sonra kartları qurtaran oyundan çıxır. Sonda kartları qalan <b>DURAK</b>dır!</li>
+        <li><b>Komanda rejimi</b> (2×2 və ya 3×3): komanda yoldaşları çarpaz oturur və bir-birinə hücum etmir. Son kartı qalan oyunçunun komandası uduzur.</li>
+        <li><b>Botlar:</b> Asan — təsadüfi oynayır; Orta — ən ucuz kartlarla oynayır; Çətin — kozları qoruyur, açıq kartları yadda saxlayır.</li>
+      </ul>
+      <button class="btn gold" id="btnCloseRules">Başa düşdüm</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/bot.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
