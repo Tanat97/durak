@@ -6,7 +6,13 @@
   const DIFF_TXT = { easy: 'Asan', medium: 'Orta', hard: 'Çətin' };
   const BOT_NAMES = ['Elvin', 'Aysel', 'Murad', 'Nərmin', 'Rauf', 'Leyla', 'Tural', 'Günay', 'Orxan', 'Səbinə'];
   const TEAM_TXT = ['Qırmızı', 'Mavi'];
-  const BOT_DELAY = 750;
+  // Oyun sürəti: bot gedişləri arası fasilə və raund sonunda masanın görünmə müddəti (ms)
+  const SPEEDS = {
+    slow: { bot: 2300, hold: 2400, label: '🐢 Yavaş' },
+    normal: { bot: 1500, hold: 1700, label: '🚶 Normal' },
+    fast: { bot: 800, hold: 900, label: '🐇 Sürətli' },
+  };
+  let speed = SPEEDS[localStorage.getItem('durak-speed')] ? localStorage.getItem('durak-speed') : 'normal';
 
   const App = {
     role: null, // 'local' | 'host' | 'client'
@@ -103,6 +109,16 @@
   };
   $('#btnRules').onclick = $('#btnRules2').onclick = () => $('#rules').classList.remove('hidden');
   $('#btnCloseRules').onclick = () => $('#rules').classList.add('hidden');
+  const showSpeed = () => { $('#btnSpeed').textContent = SPEEDS[speed].label; };
+  showSpeed();
+  $('#btnSpeed').onclick = () => {
+    const keys = Object.keys(SPEEDS);
+    speed = keys[(keys.indexOf(speed) + 1) % keys.length];
+    localStorage.setItem('durak-speed', speed);
+    showSpeed();
+    toast('Sürət: ' + SPEEDS[speed].label);
+    if (App.st && App.role !== 'client') scheduleBots();
+  };
 
   function leave() {
     clearTimeout(App.botTimer);
@@ -293,7 +309,9 @@
   function scheduleBots() {
     clearTimeout(App.botTimer);
     if (!App.st || App.st.over) return;
-    App.botTimer = setTimeout(botTick, BOT_DELAY);
+    // raund sonu göstərilərkən botlar gözləyir
+    const wait = Math.max(SPEEDS[speed].bot, (App.holdUntil || 0) - Date.now() + 600);
+    App.botTimer = setTimeout(botTick, wait);
   }
   function botTick() {
     const st = App.st;
@@ -370,7 +388,30 @@
     const prevShown = App.shown || new Set();
     App.shown = new Set();
     const fresh = (c) => { App.shown.add(c.id); return prevShown.has(c.id) ? '' : ' fresh'; };
-    $('#tableCards').innerHTML = v.table.length
+
+    // Raund bitdi: son masanı bir müddət göstər ki, nə baş verdiyi görünsün
+    const pv = App.prevTableView;
+    if (pv && pv.table.length && (v.round !== pv.round || v.over) && !v.table.length) {
+      const bita = v.discardCount > pv.discardCount;
+      App.held = {
+        table: pv.table,
+        note: bita ? '✔ Bitə!' : `✋ ${pv.defender === me ? 'Sən götürdün' : esc(v.players[pv.defender].name) + ' götürdü'}`,
+        bita,
+      };
+      App.holdUntil = Date.now() + SPEEDS[speed].hold;
+      clearTimeout(App.holdTimer);
+      App.holdTimer = setTimeout(render, SPEEDS[speed].hold + 20);
+    }
+    if (v.table.length) App.holdUntil = 0; // yeni hücum başladı — gözləməni dayandır
+    App.prevTableView = { table: v.table, round: v.round, discardCount: v.discardCount, defender: v.defender };
+    const holding = App.held && Date.now() < App.holdUntil && !v.table.length;
+    if (!holding) App.held = null;
+
+    $('#tableCards').innerHTML = holding
+      ? App.held.table.map((x) => `<div class="pair leaving${App.held.bita ? ' to-bita' : ' to-take'}">
+          ${cardHTML(x.a, 'atk')}${x.d ? cardHTML(x.d, 'def') : ''}</div>`).join('') +
+        `<div class="round-note${App.held.bita ? '' : ' took'}">${App.held.note}</div>`
+      : v.table.length
       ? v.table.map((x, k) => `<div class="pair${selSlots.includes(k) ? ' target' : ''}" data-slot="${k}">
           ${cardHTML(x.a, 'atk' + fresh(x.a))}${x.d ? cardHTML(x.d, 'def' + fresh(x.d)) : ''}</div>`).join('')
       : `<div class="table-empty">${v.over ? '' : 'Masa boşdur'}</div>`;
@@ -403,7 +444,7 @@
     $('#logBox').innerHTML = v.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('');
 
     // Nəticə
-    if (v.over) showResult(v);
+    if (v.over && !holding) showResult(v);
     else $('#overlay').classList.add('hidden');
   }
 

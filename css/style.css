@@ -234,3 +234,19 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 body.is-dragging #tableCards { outline: 2px dashed rgba(232,194,106,.35); outline-offset: -4px; }
 #tableCards.drop-hot { background: rgba(232,194,106,.16); outline: 2px dashed var(--gold) !important; }
 .pair.drop-hot .atk { box-shadow: 0 0 0 3px var(--gold), 0 0 22px var(--gold); transform: scale(1.05); }
+
+/* sürət və raund sonu */
+.top-right { display: flex; gap: 6px; }
+#tableCards { position: relative; }
+.pair.leaving.to-bita { animation: toBita 1s ease-in forwards; animation-delay: .6s; }
+.pair.leaving.to-take { animation: toTake 1s ease-in forwards; animation-delay: .6s; }
+@keyframes toBita { to { transform: translateX(40vw) rotate(25deg); opacity: 0; } }
+@keyframes toTake { to { transform: translateY(-25vh) scale(.5); opacity: 0; } }
+.round-note {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: rgba(20, 90, 50, .92); border: 2px solid #7bd88f; color: #fff;
+  padding: 8px 20px; border-radius: 999px; font-weight: 800; font-size: 1.15rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: pop .3s ease-out; pointer-events: none; white-space: nowrap;
+}
+.round-note.took { background: rgba(120, 30, 30, .92); border-color: #f08080; }
+@keyframes pop { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
